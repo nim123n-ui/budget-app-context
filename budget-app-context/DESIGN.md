@@ -1,5 +1,5 @@
 ---
-version: 1.0
+version: 1.4
 name: Budget-App-design-system
 description: A personal/family budget app design system. Hebrew-RTL first, mobile-first, lime-brand fintech aesthetic adapted from Wise — sage-tinted canvas with vivid lime CTAs, warm-ink typography on Heebo, and a deliberate hybrid where purple marks "AI doing something for you" and lime marks "you doing an action". Built around grouped expense rows, hero KPI cards, collapsible drill-downs, and a chat-led AI sidebar (KASPI).
 
@@ -211,6 +211,8 @@ For amounts and counts, set `font-feature-settings: 'tnum'`. This locks every di
 ### Hebrew weight choices
 Heebo's `font-weight: 700` is the heaviest used. We never use 800/900 (Wise's signature weight) because Hebrew at extreme weights becomes hard to read at small sizes. Stick to 400 / 600 / 700.
 
+This is enforced app-wide: as of v1.2 there are **zero** `font-weight:800` occurrences in the codebase. An early KPI-strip pattern used 800 across 5 pages + the dashboard `.hero-metric-val`; all 16 were aligned to 700. If you copy a KPI strip, it must read 700. Grep `font-weight:800` should always return nothing.
+
 
 ## Layout
 
@@ -373,8 +375,28 @@ When `exp_grouping_mode === "grouped"`, expense rows are grouped by merchant. Th
 
 When the user clicks the row, child rows (`tr.exp-group-child`) toggle visibility via a `collapsed` class. The class is required because the default tx-cards CSS has `display:flex !important` which beats inline `display:none`.
 
+### `compact-card` — Non-transaction tables as 2-line cards (v1.2)
+For data tables that are NOT transaction lists (subscriptions, import history) but still need a tight mobile card. Any `tx-table` *without* `tx-cards` falls back to a generic mobile rule (`table.tx-table:not(.tx-cards)`) that turns every `<td>` into its own stacked line — fine for 2-3 columns, but a 6-8 column table becomes a tall card with wasted vertical space. The fix is the same data-cell flex pattern as `tx-cards`, customized per table.
+
+Pattern (see `subs-cards` and `import-cards` in index.html):
+- Give the table an extra class: `<table class="tx-table subs-cards">` (or `import-cards`).
+- Add `data-cell="<name>"` to each `<td>` with names specific to that table.
+- Add a mobile CSS block with the SAME specificity as the generic fallback (`table.tx-table.subs-cards > tbody > tr`), declared LATER so it wins by source order. Make the row `display:flex; flex-wrap:wrap`, the tds `display:block`.
+- Layout convention: the **name/title cell** gets `flex:1 1 auto` (fills line 1, pushing everything else to wrap), the **primary amount** sits beside it on line 1, and all remaining meta cells wrap to line 2. The action button (🗑️/↶) gets `margin-inline-start:auto` to sit at the far end of line 2.
+- Mobile-only clarifying suffixes via CSS `::after` (e.g., `/ח'`, `/שנה`, ` יובאו`) — keeps desktop columns clean while disambiguating stacked amounts on mobile.
+- Empty cells: render an empty string (not "0") for zero-value optional cells, and add `td:empty { display:none }` so they vanish on mobile instead of adding noise.
+
+```css
+table.tx-table.subs-cards > tbody > tr { display:flex; flex-wrap:wrap; align-items:center; column-gap:8px; row-gap:3px; padding:8px 12px; }
+table.tx-table.subs-cards > tbody > tr > td { display:block; padding:0; border:none; font-size:12px; }
+table.tx-table.subs-cards td[data-cell="name"] { order:1; flex:1 1 auto; font-weight:700; font-size:14px; }
+table.tx-table.subs-cards td[data-cell="act"]  { order:6; flex:0 0 auto; margin-inline-start:auto; }
+```
+
+A full-width header row inside such a table (e.g. the "removed items" divider with `colspan`) needs `display:block` restored: `table.tx-table.subs-cards > tbody > tr.subs-excl-header { display:block }`.
+
 ### Drill-down chevron (collapsible section)
-Used for "by category" lists, "by source" lists, forecast assumptions, dashboard chart.
+Used for "by category" lists, "by source" lists, dashboard chart, and any secondary/reference block.
 ```html
 <div onclick="toggleX()" style="cursor:pointer;display:flex;justify-content:space-between">
   <div class="chart-title">📊 כותרת</div>
@@ -382,7 +404,7 @@ Used for "by category" lists, "by source" lists, forecast assumptions, dashboard
 </div>
 <div id="x-body" style="display:none">...</div>
 ```
-State persisted in `localStorage` (key like `exp_cat_open`, `forecast_assumptions_open`).
+State persisted in `localStorage` (keys like `exp_cat_open`, `subs_excluded_open`, `import_formats_open`, `import_hist_open`). For sections whose HTML is static (not re-rendered), restore the saved open/closed state when the page is shown — don't rely on the inline `display` alone.
 
 ### Sort dropdown
 ```html
@@ -394,6 +416,28 @@ State persisted in `localStorage` (key like `exp_cat_open`, `forecast_assumption
 </select>
 ```
 Backed by `sortState[tableId] = {key, dir}` and `applySorting(list, tableId, defaultSort)`.
+
+### `settings-row` — menu row (v1.3)
+A tappable navigation/action row used on the Settings page. Icon + label + left chevron (`‹`, points to content-end in RTL = "go in"). Rows stack inside a `chart-card` with `padding:8px 0` and divide via top-borders.
+```html
+<a onclick="goTo('rules')" class="settings-row"><span class="nav-icon">🏷️</span><span style="flex:1">כללי קטלוג</span><span class="settings-arrow">‹</span></a>
+```
+CSS lives at GLOBAL scope (NOT inside `@media`). `.settings-row{display:flex;align-items:center;gap:12px;padding:13px 18px;border-top:1px solid var(--border)}`, `:first-of-type{border-top:none}`, hover → `var(--bg3)`.
+
+### `theme-seg` — segmented control (v1.3)
+A 3-way pill segment for mutually-exclusive choices (used by the theme picker: בהיר/כהה/אוטומטי). Track is `var(--bg3)`, the active option lifts to `var(--bg2)` + `shadow-card`. Active class toggled in JS (`theme-opt-on`).
+```html
+<div class="theme-seg">
+  <button id="theme-opt-light" class="theme-opt" onclick="setThemeMode('light')">☀️ בהיר</button>
+  <button id="theme-opt-dark"  class="theme-opt" onclick="setThemeMode('dark')">🌙 כהה</button>
+  <button id="theme-opt-auto"  class="theme-opt" onclick="setThemeMode('auto')">🌓 אוטומטי</button>
+</div>
+```
+
+### `goal-card` — runway goal tracker (v1.3)
+The safety-cushion goal on the scenarios page. Sits between the runway hero and the assets manager; renders only when `monthlyDeficit > 0 && totalAvail > 0`. Components: month chips (`goal-chip`, lime when active — these ARE a primary user action so lime is correct), a progress bar colored by urgency (red <60% · orange · green when reached), an available/required readout, and a gap line.
+
+When NOT reached, ends with a purple `✨ איך לסגור את הפער?` button — an AI action that injects the LIVE numbers (goal months, monthly deficit, available, gap) into a KASPI prompt asking for a concrete, staged plan. This is the canonical pattern for "AI tied to a live metric": compute the numbers in the renderer, embed them in the question string, hand to `kaspiAskAboutAlert(q)`. State key: `budget_runway_goal` (months, default 12).
 
 
 ## AI feature treatment
@@ -422,11 +466,67 @@ Mobile has limited vertical space. We optimize for content visibility:
 - **No page subtitles** (removed in v1779208473). Page title alone.
 - **Tight card padding**: 7px vertical on mobile tx-cards (down from 10px in early versions).
 - **Compact margins**: 6px between cards (down from 8px).
-- **Collapsible drill-downs** for everything ≥150px in height (category lists, forecast assumptions, dashboard chart, by-source breakdown).
-- **Hide-when-empty**: cards that have no data (`espp.length === 0`) hide entirely, not show "אין נתונים".
+- **Collapsible drill-downs** for everything ≥150px in height (category lists, dashboard chart, by-source breakdown, investment by-type, ESPP detail).
+- **Collapse secondary/reference content by default.** On low-traffic pages especially, anything that isn't the page's primary job starts collapsed: supported-formats reference and import history (import page), the "removed items" list (subscriptions). The headline/primary action stays open; reference and logs collapse. Show a one-line summary in the collapsed header (e.g. `📜 היסטוריה · N ייבואים · X עסקאות`) so the section is useful without expanding.
+- **Hide-when-empty**: cards that have no data (`espp.length === 0`) hide entirely, not show "אין נתונים". Zero-value optional table cells render empty + `td:empty{display:none}`, not "0".
 
 The target: any screen should fit at least 5 transactions or 3 cards. Test on iPhone SE width (375px).
 
+
+## Interaction patterns
+
+These rules cover *behavioral* UX — how the app responds to user actions. They were earned through bugs, not theory.
+
+### Defaults for bulk and destructive actions
+- Bulk actions affecting multiple items (bulk re-categorize, mass delete, multi-merchant tag) default to **opt-in**: checkboxes start UNCHECKED. The user explicitly selects what to affect. A "סמן הכל" link provides the opt-out path for users who want broad coverage.
+- Rationale: silent mass-mutation is the worst UX failure mode. 63 accidental re-categorizations is far worse than 63 manual ticks. If the user's intent was "change just this one," default-checked betrays that intent.
+- Reverted from v1.0 implicit default: the bulk re-categorize modal pre-checked all 63 similar transactions. Users reported confusion. v1779295189 made everything opt-in.
+
+### Persistence after data mutations
+- ANY mutation to `txs` (category, `_merchantTag`, `expenseType`, etc.) MUST trigger BOTH:
+  1. `persistOverrides()` — covers category and expenseType in the dedicated `budget_overrides` store
+  2. `localStorage.setItem("budget_imports", JSON.stringify(txs))` — covers everything else (full tx state)
+- Rationale: auto-sync can overwrite `budget_overrides` with a stale cloud version before the latest local change has been uploaded. Updating `budget_imports` in the same tick gives a defensive source-of-truth that survives sync race conditions. Verified bug → fix sequence: v1779294600 (merchant tag), v1779296211 (category change via applyRecat).
+- Apply this to every code path that mutates txs, including undo handlers.
+
+### Toast on every state change
+- Single-item changes get an undo toast.
+- Bulk changes get a count-based confirmation toast.
+- ANY user action that mutates state without a toast = the user has no feedback, no way to undo, no proof the action happened. That's a bug, not a stylistic choice.
+- The "ביטול" path on the bulk-recat modal previously closed silently; v1779295189 added a confirmation toast so users know the original single-item change still applied.
+
+
+## Navigation & information architecture (v1.3)
+
+Three distinct kinds of destinations, kept separate so the sidebar stays a clean "where do I go" list:
+
+1. **Pages you navigate to** → the sidebar. Primary (always visible): לוח בקרה · הוצאות · הכנסות · תקציבים · כל העסקאות. Secondary (under the collapsible **"עוד"**): השקעות · תרחישים · מנויים · הוסף · ייבוא קבצים — five nav pages, nothing else.
+2. **Configuration & maintenance** → the **⚙️ Settings page** (`page-settings`), reached via a permanent gear icon in the sidebar header next to the theme toggle (NOT a nav item). Settings centralizes: theme picker, calculator defaults (prime/margin/return), and `settings-row` links to כללי קטלוג, פריטים שנמחקו, איך זה עובד, and the data page.
+3. **Data entry** → ייבוא stays in the sidebar (it feeds the app — never bury it).
+
+Sync/backup/reset live on their OWN page (`page-data`, "☁️ סנכרון וגיבוי"), reached from a Settings row — NOT at the bottom of the import page (they are data management, not part of the import flow).
+
+**Nav mechanics that bite:** `goTo()` highlights the active link via a hardcoded index map (`idx[page] → nav a` position). Removing/reordering any sidebar `<a>` shifts the indices — update the map. Items reached via gear/settings rows (settings, data, rules) are deliberately absent from the map (no nav highlight, `links[undefined]` is a safe no-op). `secondaryPages` (auto-opens "עוד") must list ONLY items actually inside "עוד".
+
+## Theme modes — light / dark / auto (v1.3)
+
+`localStorage.budget_theme` stores the **mode**: `"light" | "dark" | "auto"`. Keep mode and *effective* theme separate: `_resolveTheme(mode)` maps `auto` → the OS `prefers-color-scheme`, else returns the explicit value. `applyTheme(mode)` stores the mode, sets `data-theme` to the resolved value, updates the header icon + the settings segment highlight, and re-renders charts (they cache colors at draw time).
+
+- The header `🌓` is a quick toggle → sets an EXPLICIT light/dark (leaves auto). The 3-way picker in Settings is where `auto` is chosen.
+- **iOS footgun:** Safari often does NOT fire the `matchMedia('change')` event when the OS theme changes (especially via Control Center / PWA). It DOES report the new value on the next read. So in `auto`, re-resolve on `visibilitychange` + `focus` + `pageshow`, not only on the `change` event. Without this, iOS users see the theme "stick" until reload.
+
+
+## Help & onboarding system (v1.4)
+
+Three NON-overlapping layers, each with a distinct job:
+
+1. **Onboarding slideshow** (`obShow`, the `#onboarding` overlay) — a 4-step animated intro (welcome → import → ✨ AI categorize → track). Auto-shows once on first use (`budget_onboarded` flag), and is replayable as "▶️ סיור באפליקציה" from Settings + the help page. This IS the guided tour — animated, RTL, swipe-able.
+2. **In-app help page** (`page-help`, reached via Settings → "❓ מדריך ושאלות נפוצות") — a reference: the 4-step path with in-app nav buttons (`goTo('import')`, `goTo('dashboard')`) + a collapsible FAQ (`help-faq` = styled `<details>`). Beginner-oriented, warm tone.
+3. **External guide** (`madrich-naomi.html`, a standalone deliverable) — same content/tone as the help page, mirrors the app's look (sage/lime/Heebo) so it's recognizable, with `https://budget.nim123n.workers.dev/` links. For sending via WhatsApp / saving as PDF to a brand-new user.
+
+`help-faq` component: a `<details>` with `summary` (flex, label + rotating `‹`/chevron) and `.ans`. Group several inside one `chart-card`, divided by top-borders.
+
+**Lesson — don't stack overlapping "tours."** v1.3 added an *interactive product tour* (spotlight + arrows pointing at live elements, `tourStart`). It was removed in v1.4 because (a) it overlapped conceptually with the onboarding slideshow — two things both called "סיור" confused the user, and (b) on mobile it had to open the hidden sidebar to point at nav items, which is fragile and clunky (the council flagged this risk up front). Takeaway: the onboarding slideshow already serves as the tour; a DOM-pointing product tour is not worth its fragility for a mobile-first, two-user app. Prefer one clear path over clever-but-brittle layering.
 
 ## Do's and Don'ts
 
@@ -436,10 +536,16 @@ The target: any screen should fit at least 5 transactions or 3 cards. Test on iP
 - Set hero amounts at `28px / 700` (desktop) or `24px / 700` (mobile). Color-code: green positive, red negative.
 - Use `{rounded.xl}` 24px on buttons and modals. The radius is the brand's friendliness.
 - Use `tx-table tx-cards` for any transaction list. The mobile card flip is the pattern.
+- For non-transaction data tables (subscriptions, import history), use the `compact-card` pattern (extra class + `data-cell` + later-declared flex CSS) so they render as tight 2-line cards on mobile instead of the tall generic fallback.
+- Collapse secondary and reference content by default (formats reference, history logs, removed-items lists), with a one-line summary in the collapsed header. Keep the primary action/headline open.
 - Persist UI state (collapsed/expanded sections, sort, grouping mode) in `localStorage`. Users expect to find the app the way they left it.
 - Strip Hebrew payment prefixes (`תש . נייד`, `ה . קבע`, `מ. `) before displaying merchant names. Use `getMerchantKey()` from src/renderers.js.
 - Use tabular numbers (`font-feature-settings: 'tnum'`) for ALL amounts. Column alignment matters.
 - Test in RTL. Always.
+- Keep the sidebar a pure "where do I go" list. Settings/maintenance live behind the ⚙️ gear (header) → Settings page; data-management lives on its own `page-data`. Don't add config or maintenance items as sidebar nav links.
+- Store theme as a MODE (`light`/`dark`/`auto`), resolve `auto` at runtime, and re-resolve on `visibilitychange`/`focus`/`pageshow` for iOS. Don't store only the effective theme — you lose "follow system".
+- For "AI tied to a metric" (e.g. the runway-goal coach), compute the live numbers in the renderer, embed them in the question string, and hand to `kaspiAskAboutAlert(q)`. The AI trigger is purple + `✨`; the goal's month chips are lime (they're a user action).
+- Keep help to the three non-overlapping layers (onboarding slideshow / in-app help page / external guide). Don't add a second "tour" — the onboarding IS the tour. A DOM-pointing product tour was tried (v1.3) and removed (v1.4) for being confusing + fragile on mobile.
 
 ### Don't
 - Don't use brand lime for "positive" status indicators. That's `{colors.positive}` (#2ead4b). Lime is reserved for CTAs.
@@ -448,10 +554,15 @@ The target: any screen should fit at least 5 transactions or 3 cards. Test on iP
 - Don't use `display:none` inline on `tx-cards` children — the mobile CSS has `display:flex !important`. Use a `.collapsed` class with `display:none !important` instead.
 - Don't write `display:block` rows inside `tx-cards` unless you override `display:flex` with `!important` first (see `tr.exp-group-row`).
 - Don't pair purple with `✨` in user actions, or lime in AI actions. The pairing is the language.
-- Don't use heavy weights (800/900) — Heebo doesn't have them stable and Hebrew at extreme weight reads poorly.
+- Don't use heavy weights (800/900) — Heebo doesn't have them stable and Hebrew at extreme weight reads poorly. `grep font-weight:800` must return nothing; KPI strips read 700.
 - Don't introduce sharp corners (≤4px) on cards or buttons. The brand reads as friendly fintech, not severe banking.
 - Don't reuse `currentFilter` for multiple filter dimensions. The transactions page filter is type+payment+category+search — split state cleanly, sync dropdowns via `setF()`.
 - Don't break the mobile breakpoint (`768px`). Many rules cascade from it.
+- Don't reorder or remove a sidebar `<a>` without updating the `goTo()` index map AND `secondaryPages`. Indices are positional; a silent shift mis-highlights nav. CSS for new always-on components (`.settings-row`, `.theme-seg`, `.goal-chip`) must sit at GLOBAL scope, never inside `@media(max-width:768px)` (recurring footgun).
+- Don't leave a 6+ column data table as a bare `tx-table` on mobile — the generic `:not(.tx-cards)` fallback stacks every cell into a tall card. Use the `compact-card` pattern instead.
+- Don't pre-check destructive bulk-action checkboxes. Default unchecked, opt-in only. See "Interaction patterns" for rationale.
+- Don't mutate `txs` without persisting to BOTH `budget_overrides` (via `persistOverrides()`) AND `budget_imports` (via `localStorage.setItem`). Single-store writes lose data on sync races.
+- Don't mutate state without a confirmation toast. Silent state changes break user trust.
 
 
 ## File locations (for future Claude sessions)
@@ -472,4 +583,10 @@ The target: any screen should fit at least 5 transactions or 3 cards. Test on iP
 
 ## Version history
 
+- **v1.4** (2026-05-23): Documented the three-layer help system (onboarding slideshow / in-app `page-help` reference + `help-faq` / external `madrich-naomi.html` guide). Recorded the removal of the interactive product tour (`tourStart`) — overlapping "tour" naming + mobile fragility — as a "don't stack tours" lesson. Dead-code cleanup: removed 4 unused renderers (`renderTrendChart`/`renderPieChart`/`renderFVChart`/`renderPayList`, ~242 lines) and stale "moved to" comment stubs.
+
+- **v1.3** (2026-05-23): Navigation IA overhaul — ⚙️ Settings page (`page-settings`) reached via a permanent header gear icon (not a nav item); sync/backup/reset moved out of the import page onto their own `page-data`; "עוד" slimmed to five nav pages. New components: `settings-row` (menu row), `theme-seg`/`theme-opt` (segmented control), `goal-card` (runway goal tracker). Theme system reworked to 3 modes (light/dark/**auto**) storing mode + runtime resolve, with the iOS `visibilitychange`/`focus`/`pageshow` re-resolve fallback documented. Runway goal tracker (month chips + progress + gap) and the "AI tied to a live metric" pattern (KASPI goal coach with embedded numbers). New localStorage keys: `budget_runway_goal`, `budget_theme` now stores a mode, `budget_prime`/`budget_keren_margin`/`budget_keren_return` editable in Settings.
+
+- **v1.2** (2026-05-22): Added the `compact-card` pattern (subs-cards/import-cards) for non-transaction data tables — 2-line flex cards via data-cell, overriding the tall generic fallback. Documented collapse-secondary-by-default density rule (formats/history/removed-items collapse, summary in header). Hardened the Hebrew weight rule: zero `font-weight:800` app-wide (16 KPI/hero occurrences aligned to 700). Updated drill-down localStorage keys (forecast page removed; added subs_excluded_open, import_formats_open, import_hist_open). Matching Do's and Don'ts.
+- **v1.1** (2026-05-20): Added "Interaction patterns" section codifying behavioral UX rules learned through bugs — default-unchecked for bulk actions, double-write persistence (budget_overrides + budget_imports), toast on every mutation. Added matching Don'ts.
 - **v1.0** (2026-05-20): Initial design system documenting Wise-inspired color migration (lime brand, sage canvas, warm-ink dark, 24px signature radius) and the hybrid AI-purple/action-lime semantic split.
